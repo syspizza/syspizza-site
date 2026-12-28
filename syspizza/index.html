@@ -497,10 +497,40 @@ async function calcularEntregaAntesDoPedido(){
   const b=document.createElement('button');b.className='order-primary';b.textContent='Tentar novamente';b.onclick=calcularEntregaAntesDoPedido;w.append(b)}
 }
 function confirmarEnvio(){
+ if(modoTestePedido)return mostrarEnvioPedido000('');
+ const tela=document.createElement('div');
+ const pergunta=document.createElement('p');
+ pergunta.textContent='Como você prefere pagar?';
+ tela.append(pergunta);
+ const opcoes=document.createElement('div');
+ opcoes.className='sys-pizza-acoes-finalizacao';
+ const pix=configPizzaria?.pix;
+ for(const forma of ['Dinheiro','Cartão','Pix']){
+  const botao=document.createElement('button');
+  botao.type='button';
+  botao.className='order-primary';
+  botao.textContent=forma;
+  if(forma==='Pix'&&!(pix?.chave&&pix?.recebedor&&pix?.cidade)){
+   botao.disabled=true;
+   botao.textContent='Pix indisponível';
+  }
+  botao.onclick=()=>mostrarEnvioPedido000(forma);
+  opcoes.append(botao);
+ }
+ tela.append(opcoes);
+ abrirEtapa('Forma de pagamento',tela);
+}
+
+function mostrarEnvioPedido000(pagamento){
  const w=document.createElement('div');
  const p=document.createElement('p');
  p.textContent=modoTestePedido?'MODO TESTE: o pedido será preparado para conferência, sem cadastrar cliente nem enviar SMS.':'Pedido pronto. Abra o WhatsApp da pizzaria para conferir e enviar.';
  w.append(p);
+ if(pagamento){
+  const forma=document.createElement('p');
+  forma.textContent='Pagamento: '+pagamento;
+  w.append(forma);
+ }
  if(entregaCalculada?.provisoria){
   const alerta=document.createElement('p');
   alerta.textContent='Estamos considerando a taxa mínima provisória de '+reais(entregaCalculada.taxa)+'. A taxa e a disponibilidade da entrega dependem de confirmação pela pizzaria.';
@@ -512,15 +542,8 @@ function confirmarEnvio(){
  const btn=document.createElement('button');
  btn.className='order-primary';
  btn.textContent=modoTestePedido?'Visualizar teste':'Enviar pedido';
- btn.onclick=enviarPedido;
+ btn.onclick=()=>enviarPedido(pagamento);
  acoes.append(btn);
- if(!modoTestePedido&&configPizzaria?.pix?.chave&&configPizzaria?.pix?.recebedor&&configPizzaria?.pix?.cidade){
-  const botPix=document.createElement('button');
-  botPix.className='order-primary';
-  botPix.textContent='Pagar com Pix';
-  botPix.onclick=abrirPixPedido;
-  acoes.append(botPix);
- }
  w.append(acoes);
  abrirEtapa('Finalizar pedido',w);
 }
@@ -657,16 +680,17 @@ window.addEventListener('pageshow',restaurarPropagandaPosPedido);
 window.addEventListener('DOMContentLoaded',restaurarPropagandaPosPedido);
 // V1.76: identificador por carrinho, renovado quando o conteúdo do pedido muda.
 let ultimoPedido000={assinatura:'',id:''};
-function registrarPedido000(cliente,itens,entrega){
+function registrarPedido000(cliente,itens,entrega,mensagemWhatsApp,pagamento){
   const subtotal=itens.reduce((s,x)=>s+(Number(x.quantidade)||1)*((Number(x.unitario)||0)+valorBordas(x)),0);
   const taxa=Number(entrega.taxa)||0;
-  const assinatura=JSON.stringify({cliente:cliente.whatsapp,itens,subtotal,taxa,observacao:observacaoPedido});
+  const assinatura=JSON.stringify({cliente:cliente.whatsapp,itens,subtotal,taxa,mensagemWhatsApp});
   if(ultimoPedido000.assinatura!==assinatura){
     ultimoPedido000={assinatura,id:'000-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10),pixToken:Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('')};
   }
   const payload={
-    acao:'registrarPedido',unidade:'000',pedidoId:ultimoPedido000.id,pixToken:ultimoPedido000.pixToken,
+    acao:'registrarPedido',unidade:'000',pedidoId:ultimoPedido000.id,pixToken:pagamento==='Pix'?ultimoPedido000.pixToken:'',
     whatsapp:cliente.whatsapp,nome:cliente.nome,
+    mensagemWhatsApp:mensagemWhatsApp.replace(/\*/g,''),pagamento,
     subtotal:Math.round(subtotal*100)/100,taxa:Math.round(taxa*100)/100,
     total:Math.round((subtotal+taxa)*100)/100
   };
@@ -679,7 +703,7 @@ function registrarPedido000(cliente,itens,entrega){
   }).catch(e=>console.warn('Registro PEDIDOS indisponível:',e));
   return ultimoPedido000.pixToken;
 }
-function enviarPedido(){
+function enviarPedido(pagamento){
  if(!clienteAtual||!carrinho.length||!entregaCalculada?.atende)return;
  const c=clienteAtual;
  const prioridade=x=>{
@@ -706,17 +730,21 @@ function enviarPedido(){
   '\n*Total:* '+reais(carrinho.reduce((a,x)=>a+(Number(x.quantidade)||1)*((Number(x.unitario)||0)+valorBordas(x)),0)+entregaCalculada.taxa)+
   '\n\nAguardando confirmação do pedido.';
  // V1.76: registra snapshot Pix do pedido antes de disponibilizar o link.
- if(!modoTestePedido && configPizzaria?.pix?.chave && configPizzaria?.pix?.recebedor && configPizzaria?.pix?.cidade){
+ if(!modoTestePedido){
+   if(!['Dinheiro','Cartão','Pix'].includes(pagamento))return confirmarEnvio();
+   msg+='\n\nPagamento: '+pagamento;
+ }
+ if(!modoTestePedido && pagamento==='Pix'){
    try{
-     const tokenPix=registrarPedido000(c,carrinho,entregaCalculada);
+     const tokenPix=registrarPedido000(c,carrinho,entregaCalculada,msg,pagamento);
      if(tokenPix){
        const urlPix=new URL('pix.html',window.location.href);
        urlPix.searchParams.set('unidade','000');urlPix.searchParams.set('token',tokenPix);
-       msg+='\n\nPagamento via Pix.\n\nPara pagar, abra o link abaixo e utilize o QR Code ou Pix Copia e Cola.\n\n'+urlPix.href;
+       msg+='\n\nPara pagar, abra o link abaixo e utilize o QR Code ou Pix Copia e Cola.\n\n'+urlPix.href;
      }
    }catch(e){console.warn('Link Pix indisponível',e);}
  }else if(!modoTestePedido){
-   try{registrarPedido000(c,carrinho,entregaCalculada);}catch(e){console.warn('Registro de pedido não iniciado',e);}
+   try{registrarPedido000(c,carrinho,entregaCalculada,msg,pagamento);}catch(e){console.warn('Registro de pedido não iniciado',e);}
  }
  const numeroDestino=(configPizzaria?.whatsappPedidos||CONFIG_PEDIDOS.whatsappPizzaria); if(!/^55\d{10,11}$/.test(String(numeroDestino))){alert('WhatsApp da pizzaria ainda não configurado.');return;} const destino='https://wa.me/'+numeroDestino+'?text='+encodeURIComponent(msg);
   // A tela de propaganda é preparada ANTES de sair para o WhatsApp.
