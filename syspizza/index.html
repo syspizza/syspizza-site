@@ -524,11 +524,16 @@ function confirmarEnvio(){
 function mostrarEnvioPedido000(pagamento){
  const w=document.createElement('div');
  const p=document.createElement('p');
- p.textContent=modoTestePedido?'MODO TESTE: o pedido será preparado para conferência, sem cadastrar cliente nem enviar SMS.':'Pedido pronto. Abra o WhatsApp da pizzaria para conferir e enviar.';
+ p.textContent=modoTestePedido?'MODO TESTE: o pedido será preparado para conferência, sem cadastrar cliente nem enviar SMS.':'Pedido pronto! Confira o total e a forma de pagamento. Toque em “Enviar pedido” abaixo e confirme o envio no WhatsApp.';
  w.append(p);
+ const subtotal=carrinho.reduce((s,x)=>s+(Number(x.quantidade)||1)*((Number(x.unitario)||0)+valorBordas(x)),0);
+ const total=document.createElement('p');
+ total.style.cssText='font-weight:700;font-size:1.15em';
+ total.textContent='Total do pedido: '+reais(subtotal+Number(entregaCalculada.taxa||0));
+ w.append(total);
  if(pagamento){
   const forma=document.createElement('p');
-  forma.textContent='Pagamento: '+pagamento;
+  forma.textContent='Forma de pagamento: '+pagamento;
   w.append(forma);
  }
  if(entregaCalculada?.provisoria){
